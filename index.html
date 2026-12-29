@@ -29,23 +29,42 @@ try{
 
 const mobile=matchMedia('(pointer:coarse)').matches||innerWidth<700
 const pictures=mobile?'mobile/':'assets/'
+const pending=new Map()
+const binaries=['index-3','mesh-2','mesh-3','mesh-4','index-26','mesh-26','mesh-27'].map(n=>'assets/'+n+'.bin')
+const views=Array.from({length:25},(_,i)=>i+5).filter(i=>i!==26&&i!==27).map(i=>pictures+'view-'+i+'.jpg')
+const queue=[...binaries,...views]
+let done=0
+const fetchAll=async()=>{
+ while(queue.length){
+  const url=queue.shift()
+  const res=await fetch(url)
+  if(!res.ok)throw Error(url)
+  const data=await res.blob()
+  pending.set(url,data)
+  fps.textContent='Loading room '+(++done)+' / '+(views.length+binaries.length)
+ }
+}
+const transfer=Promise.all(Array.from({length:6},fetchAll))
 const T=await import('./assets/three.module.min.js')
 const r=new T.WebGLRenderer({antialias:!mobile}),s=new T.Scene,c=new T.PerspectiveCamera(72,1,.025,40),el=r.domElement
 document.body.append(el)
 onresize=()=>{r.setPixelRatio(Math.min(devicePixelRatio,1.5,Math.sqrt((mobile?740000:2304000)/(innerWidth*innerHeight))));r.setSize(innerWidth,innerHeight);c.aspect=innerWidth/innerHeight;c.updateProjectionMatrix()};onresize()
-async function get(k){const res=await fetch(k);if(!res.ok)throw Error(k);return res}
+await transfer
+function take(k){const b=pending.get(k);pending.delete(k);return b}
+function get(k){return new Response(take(k))}
+function photo(k){return URL.createObjectURL(take(pictures+k))}
 async function unzip(k){return new Response((await get(k)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()}
 const ix=new Uint32Array(await unzip('assets/index-3.bin'))
 const map=new Uint8Array(await (await get('assets/mesh-2.bin')).arrayBuffer()),x=new Int16Array(await unzip('assets/mesh-3.bin')),volume=new T.Data3DTexture(new Uint8Array(await unzip('assets/mesh-4.bin')),116,136,76)
 volume.format=T.RGBAFormat;volume.magFilter=volume.minFilter=T.LinearFilter;volume.unpackAlignment=1;volume.needsUpdate=true
 let uniforms={lightGrid:{value:volume}}
 for(let [key,img] of Object.entries({a0:'view-5.jpg',a1:'view-6.jpg',a2:'view-7.jpg'})){
-let t=await new T.TextureLoader().loadAsync(pictures+img);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=2;uniforms[key]={value:t}}
+let t=await new T.TextureLoader().loadAsync(photo(img));URL.revokeObjectURL(t.image.src);t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=2;uniforms[key]={value:t}}
 const size=mobile?768:1280, pixels=new Uint8Array(4*size*size*6),cv=document.createElement('canvas')
 cv.width=cv.height=size
 const ctx=cv.getContext('2d',{willReadFrequently:true})
 for(let [j,b64] of ['view-8.jpg','view-9.jpg','view-10.jpg','view-11.jpg','view-12.jpg','view-13.jpg'].entries()){
- let im=new Image();im.src=pictures+b64;await im.decode()
+ let im=new Image();im.src=photo(b64);await im.decode();URL.revokeObjectURL(im.src)
  ctx.drawImage(im,0,0,size,size)
  pixels.set(ctx.getImageData(0,0,size,size).data,4*size*size*j)
 }
@@ -56,8 +75,8 @@ const sources=['view-14.jpg','view-15.jpg','view-16.jpg','view-17.jpg','view-18.
 const W=mobile?1536:3584,H=mobile?768:1792,atlas=new Uint8Array(W*H*4*12)
 cv.width=W;cv.height=H
 for(let [i,jpg] of sources.entries()){
- fps.textContent='Loading view '+(i+4)+' / 15'
- let im=new Image();im.src=pictures+jpg;await im.decode()
+ fps.textContent='Preparing view '+(i+4)+' / 15'
+ let im=new Image();im.src=photo(jpg);await im.decode();URL.revokeObjectURL(im.src)
  ctx.drawImage(im,0,0,W,H);atlas.set(ctx.getImageData(0,0,W,H).data,i*W*H*4)
  im.src='';await new Promise(requestAnimationFrame)
 }
@@ -428,7 +447,7 @@ for(const [i,[X,Y,Z]] of [[3.94,5.86,1.5],[5.15,3.96,1.5],[3.09,3.55,1.5]].entri
  const rt=new T.WebGLCubeRenderTarget(mobile?320:768,{minFilter:T.NearestFilter,magFilter:T.NearestFilter}),cube=new T.CubeCamera(.01,23,rt)
  cube.position.set(X,Z,-Y);cube.update(r,scene)
  u['d'+i]={value:rt.texture};u['o'+i]={value:new T.Vector3(X,Y,Z)}
- if(i<2){const t=await new T.TextureLoader().loadAsync(pictures+['view-28.jpg','view-29.jpg'][i]);t.wrapS=T.RepeatWrapping;t.anisotropy=2;u['p'+i]={value:t}}
+ if(i<2){const t=await new T.TextureLoader().loadAsync(photo(['view-28.jpg','view-29.jpg'][i]));t.wrapS=T.RepeatWrapping;t.anisotropy=2;u['p'+i]={value:t}}
 }
 room.material=new T.ShaderMaterial({side:T.DoubleSide,uniforms:u,vertexShader,fragmentShader:`
 varying vec3 v,base;
